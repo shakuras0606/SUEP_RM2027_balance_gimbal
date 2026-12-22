@@ -1236,7 +1236,10 @@ void ChassisSendCmd(void)
  */
 static void SendJointMotorCmd(void)
 {
-    uint8_t cnt;
+    /* 2026-11-26：cnt 原先未初始化就参与 `cnt % 2 == 0` 判断（读栈上垃圾值，未定义行为），
+     * 导致 DM 关节的 250us 发送间隔是否插入每次上电都不同。
+     * 这里按原意初始化为 0：第 1 个电机前先插一次延时，之后每 2 个使能插一次。 */
+    uint8_t cnt = 0;
     if (CHASSIS.mode == CHASSIS_OFF) {
         DmMitStop(&CHASSIS.joint_motor[0]);
         DmMitStop(&CHASSIS.joint_motor[1]);

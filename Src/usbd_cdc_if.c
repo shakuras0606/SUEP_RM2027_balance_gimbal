@@ -100,6 +100,12 @@ uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
 
+/* USB CDC receive ring buffer. The USB interrupt pushes bytes, the usb_task pops. */
+#define USB_RX_RING_SIZE 512u
+static uint8_t usb_rx_ring[USB_RX_RING_SIZE];
+static volatile uint16_t usb_rx_head = 0;
+static volatile uint16_t usb_rx_tail = 0;
+
 /* USER CODE END PRIVATE_VARIABLES */
 
 /**
@@ -263,6 +269,16 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  uint32_t len = (Len != NULL) ? *Len : 0u;
+  for (uint32_t i = 0; i < len; i++) {
+    uint16_t next = (uint16_t)((usb_rx_head + 1u) & (USB_RX_RING_SIZE - 1u));
+    if (next == usb_rx_tail) {
+      /* Ring full: drop the byte, keep the newest stream. */
+      break;
+    }
+    usb_rx_ring[usb_rx_head] = Buf[i];
+    usb_rx_head = next;
+  }
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
   return (USBD_OK);
@@ -285,6 +301,9 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
+  if (hcdc == NULL){
+    return USBD_FAIL;
+  }
   if (hcdc->TxState != 0){
     return USBD_BUSY;
   }
@@ -317,6 +336,44 @@ uint8_t USB_Transmit(uint8_t* Buf, uint16_t Len)
         resend_cnt++;
     }
     return usb_send_state;
+}
+
+/**
+  * @brief  Number of bytes waiting in the USB CDC receive ring.
+  */
+uint16_t USB_RxAvailable(void)
+{
+    uint16_t head = usb_rx_head;
+    uint16_t tail = usb_rx_tail;
+    return (uint16_t)((head - tail) & (USB_RX_RING_SIZE - 1u));
+}
+
+/**
+  * @brief  Read up to Len bytes from the USB CDC receive ring.
+  * @retval Number of bytes actually copied.
+  */
+uint16_t USB_RxRead(uint8_t* Buf, uint16_t Len)
+{
+    uint16_t n = 0;
+    while (n < Len && usb_rx_tail != usb_rx_head) {
+        Buf[n++] = usb_rx_ring[usb_rx_tail];
+        usb_rx_tail = (uint16_t)((usb_rx_tail + 1u) & (USB_RX_RING_SIZE - 1u));
+    }
+    return n;
+}
+
+/**
+  * @brief  1 when the USB CDC TX buffer is free and the class is ready.
+  *         Use before filling a static TX buffer; CDC_Transmit_FS holds the
+  *         pointer until the transfer completes.
+  */
+uint8_t USB_TxReady(void)
+{
+    if (hUsbDeviceFS.pClassData == NULL) {
+        return 0;
+    }
+    USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
+    return (hcdc->TxState == 0) ? 1u : 0u;
 }
 
 /**

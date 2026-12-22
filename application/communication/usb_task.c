@@ -33,7 +33,14 @@
 #include "supervisory_computer_cmd.h"
 #include "gimbal.h"
 #include "IMU.h"
+#include "sp_vision.h"
 
+#ifndef VISION_SP_ENABLE
+#define VISION_SP_ENABLE 0
+#endif
+
+/* Runtime branch (volatile) keeps the legacy 0x5A code reachable for Keil/ARMCC. */
+static volatile uint8_t usb_sp_mode = (uint8_t)VISION_SP_ENABLE;
 
 #if INCLUDE_uxTaskGetStackHighWaterMark
 uint32_t usb_high_water;
@@ -276,7 +283,17 @@ void usb_task(void const * argument)
     vTaskDelay(10);  //等待USB设备初始化完成
     UsbInit();
 
+#if VISION_SP_ENABLE
+    uint32_t vision_tx_last = 0;
+#endif
     while (1) {
+#if VISION_SP_ENABLE
+        /* 协议 8.1：上行 100 Hz，不要跟着 1 ms 的 USB 任务跑 */
+        if (HAL_GetTick() - vision_tx_last >= 10u) {
+            vision_tx_last = HAL_GetTick();
+            SpVisionSend();
+        }
+#endif
         UsbSendData();
         UsbReceiveData();
         GetCmdData();
@@ -310,6 +327,9 @@ void usb_task(void const * argument)
  */
 static void UsbInit(void)
 {
+    // 视觉 SP 协议初始化
+    SpVisionInit();
+
     // 订阅数据
     IMU = Subscribe(IMU_NAME);                             // 获取IMU数据指针
     FDB_SPEED_VECTOR = Subscribe(CHASSIS_FDB_SPEED_NAME);  // 获取底盘速度矢量指针
@@ -585,6 +605,10 @@ static void UsbInit(void)
  */
 static void UsbSendData(void)
 {
+    if (usb_sp_mode) {
+        /* SP vision link owns the USB port; do not mix 0x5A frames. */
+        return;
+    }
     // 发送Debug数据
     CheckDurationAndSend(Debug);
     // 发送Imu数据
@@ -645,7 +669,6 @@ static void UsbSendData(void)
     CheckDurationAndSend(JointState);
     // 发送RobotMotion数据
     CheckDurationAndSend(RobotMotion);
-    
 }
 
 /**
@@ -655,6 +678,14 @@ static void UsbSendData(void)
  */
 static void UsbReceiveData(void)
 {
+    if (usb_sp_mode) {
+        /* SP vision link: drain the USB CDC ring buffer byte stream. */
+        uint16_t n = USB_RxRead(USB_RX_BUF, USB_RECEIVE_LEN);
+        if (n > 0) {
+            SpVisionParse(USB_RX_BUF, n);
+        }
+        return;
+    }
     static uint32_t len = USB_RECEIVE_LEN;
     static uint8_t * rx_data_start_address = USB_RX_BUF;  // 接收数据包时存放于缓存区的起始位置
     static uint8_t * rx_data_end_address;  // 接收数据包时存放于缓存区的结束位置
@@ -827,12 +858,15 @@ static void UsbSendAllRobotHpData(void)
     // SEND_DATA_ALL_ROBOT_HP.data.blue_7_robot_hp = 7;
     // SEND_DATA_ALL_ROBOT_HP.data.blue_outpost_hp = 8;
     // SEND_DATA_ALL_ROBOT_HP.data.blue_base_hp = 9;
+    /* 2026-11-26：2027 协议 0x0003 布局变了（见 referee.h game_robot_HP_t），
+     * 发给上位机的自定义包保持原长度：ally_2 在 2027 里是保留位 → 填 0；
+     * 前哨拆成 R/B 两路，这里仍只填 R 前哨（需要 B 的话要扩包，会改上位机协议）。 */
     SEND_DATA_ALL_ROBOT_HP.data.ally_1_robot_HP = GAME_ROBOT_HP->ally_1_robot_HP;
-    SEND_DATA_ALL_ROBOT_HP.data.ally_2_robot_HP = GAME_ROBOT_HP->ally_2_robot_HP;
+    SEND_DATA_ALL_ROBOT_HP.data.ally_2_robot_HP = 0;
     SEND_DATA_ALL_ROBOT_HP.data.ally_3_robot_HP = GAME_ROBOT_HP->ally_3_robot_HP;
     SEND_DATA_ALL_ROBOT_HP.data.ally_4_robot_HP = GAME_ROBOT_HP->ally_4_robot_HP;
     SEND_DATA_ALL_ROBOT_HP.data.ally_7_robot_HP = GAME_ROBOT_HP->ally_7_robot_HP;
-    SEND_DATA_ALL_ROBOT_HP.data.ally_outpost_HP = GAME_ROBOT_HP->ally_outpost_HP;
+    SEND_DATA_ALL_ROBOT_HP.data.ally_outpost_HP = GAME_ROBOT_HP->outpost_R_HP;
     SEND_DATA_ALL_ROBOT_HP.data.ally_base_HP = GAME_ROBOT_HP->ally_base_HP;
 
     append_CRC16_check_sum((uint8_t *)&SEND_DATA_ALL_ROBOT_HP, sizeof(SendDataAllRobotHp_s));
@@ -952,7 +986,9 @@ static void UsbSendBuffData(void)
     SEND_BUFF_DATA.data.defence_buff = BUFF_DATA->defence_buff;
     SEND_BUFF_DATA.data.vulnerability_buff = BUFF_DATA->vulnerability_buff;
     SEND_BUFF_DATA.data.attack_buff = BUFF_DATA->attack_buff;
-    SEND_BUFF_DATA.data.remaining_energy = BUFF_DATA->remaining_energy;
+    /* 2026-11-26：2027 协议 0x0204 已没有 remaining_energy（buff_t 由 8 字节回到 7 字节），
+     * 但发给上位机的自定义包 SendDataBuff_s 仍保留该字节以维持包长，这里固定填 0。 */
+    SEND_BUFF_DATA.data.remaining_energy = 0;
     append_CRC16_check_sum((uint8_t *)&SEND_BUFF_DATA, sizeof(SendDataBuff_s));
     USB_Transmit((uint8_t *)&SEND_BUFF_DATA, sizeof(SendDataBuff_s));
 }
@@ -1008,7 +1044,9 @@ static void UsbSendRfidStatusData(void)
 {
     SEND_RFID_STATUS_DATA.time_stamp = HAL_GetTick();
     SEND_RFID_STATUS_DATA.data.rfid_status = RFID_STATUS->rfid_status;
-    SEND_RFID_STATUS_DATA.data.rfid_status_2 = RFID_STATUS->rfid_status_2;
+    /* 2026-11-26：2027 协议里扩展 RFID 状态是 16 位，而上位机自定义包仍按 1 字节定义，
+     * 这里显式截断低 8 位（要完整值需要扩上位机协议）。 */
+    SEND_RFID_STATUS_DATA.data.rfid_status_2 = (uint8_t)RFID_STATUS->rfid_status_2;
     append_CRC16_check_sum((uint8_t *)&SEND_RFID_STATUS_DATA, sizeof(SendDataRfidStatus_s));
     USB_Transmit((uint8_t *)&SEND_RFID_STATUS_DATA, sizeof(SendDataRfidStatus_s));
 }

@@ -110,6 +110,12 @@ extern uint8_t USB_Transmit(uint8_t* Buf, uint16_t Len);
 
 extern int8_t USB_Receive(uint8_t* Buf, uint32_t *Len);
 
+extern uint16_t USB_RxAvailable(void);
+
+extern uint16_t USB_RxRead(uint8_t* Buf, uint16_t Len);
+
+extern uint8_t USB_TxReady(void);
+
 /* USER CODE END EXPORTED_FUNCTIONS */
 
 /**

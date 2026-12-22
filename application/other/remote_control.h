@@ -186,6 +186,13 @@ extern inline bool GetRcOffline(void);
 extern inline float GetDt7RcCh(uint8_t ch);
 extern inline char GetDt7RcSw(uint8_t sw);
 extern inline float GetDt7MouseSpeed(uint8_t axis);
+/**
+  * @brief  取走自上次调用以来累计的鼠标位移（原始单位）并清零。
+  *         DBUS 的 mouse.x/y 是“相对上一帧的位移”，帧率与 1ms 控制环不同步，
+  *         直接读会被重复累加；做增量型控制（如云台鼠标映射）请用本接口。
+  * @param  dx/dy 输出累加增量，允许传 NULL 表示不关心该轴
+  */
+extern void GetDt7MouseDelta(int32_t *dx, int32_t *dy);
 extern inline bool GetDt7Mouse(uint8_t key);
 extern inline bool GetDt7Keyboard(uint8_t key);
 

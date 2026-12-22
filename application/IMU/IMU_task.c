@@ -577,6 +577,24 @@ inline float GetImuAccel(uint8_t axis) { return IMU_DATA.accel[axis]; }
   */
 float GetYawBias(void) { return IMU_DATA.gyro[AX_Z]; }
 
+/**
+  * @brief          获取 EKF 四元数（wxyz），供视觉上传
+  * @param[out]     q: 4 元数组
+  * @retval         none
+  */
+void GetImuQuat(float q[4])
+{
+    if (q == NULL) {
+        return;
+    }
+    taskENTER_CRITICAL();
+    q[0] = INS.q[0];
+    q[1] = INS.q[1];
+    q[2] = INS.q[2];
+    q[3] = INS.q[3];
+    taskEXIT_CRITICAL();
+}
+
 float get_raw_accel(uint8_t axis)
 {
     switch (axis) {

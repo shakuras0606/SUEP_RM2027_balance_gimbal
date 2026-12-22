@@ -28,6 +28,7 @@
 #include "bsp_can.h"
 #include "can_typedef.h"
 #include "cmsis_os.h"
+#include "comm_test.h"
 #include "detect_task.h"
 #include "robot_param.h"
 #include "string.h"
@@ -61,6 +62,12 @@ static CanBoardCommunicate_t RECEIVE_CBC = {
 };
 
 static uint32_t LAST_RECEIVE_TIME = 0;  // 上次接收时间
+
+#if COMM_TEST_ENABLE
+/* TEST ONLY: receive counters, see application/assist/comm_test.h */
+volatile uint32_t dji_rx_count = 0;
+volatile uint32_t gimbal_6020_rx_count = 0;
+#endif
 
 /*-------------------- Decode --------------------*/
 
@@ -165,6 +172,13 @@ static void DecodeStdIdData(hcan_t * CAN, CAN_RxHeaderTypeDef * rx_header, uint8
             {
                 DjiFdbData(&CAN2_DJI_MEASURE[i], rx_data);
             }
+#if COMM_TEST_ENABLE
+            /* TEST ONLY: count DJI frames, and 6020 frames separately. */
+            dji_rx_count++;
+            if (rx_header->StdId == 0x206 || rx_header->StdId == 0x207) {
+                gimbal_6020_rx_count++;
+            }
+#endif
             return;
         }
         case DM_M1_ID:

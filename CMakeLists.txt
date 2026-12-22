@@ -233,6 +233,7 @@ set(COMMUNICATION_SOURCES
     ${APP_DIR}/communication/communication_task.c
     ${APP_DIR}/communication/communication.c
     ${APP_DIR}/communication/usb_task.c
+    ${APP_DIR}/communication/sp_vision.c
 )
 
 # --- Group "custom_controller" ----------------------------------------------

@@ -87,6 +87,18 @@ Sbus_t sbus = {.connect_flag = 0xFF};
 //接收原始数据，为18个字节，给了36个字节长度，防止DMA传输越界
 static uint8_t sbus_rx_buf[2][SBUS_RX_BUF_NUM];
 
+/* ---------------------- 鼠标增量累加器（2026-11-24） ---------------------- */
+/* DBUS 每帧带的是“相对上一帧的位移”（官方手册：接收机每隔 14 ms 发一帧 18 字节），
+ * 而云台控制环跑 1 ms。若控制环直接读 rc_ctrl.mouse.x/y，同一份增量会被重复使用
+ * 十几次（帧率/调度抖动时倍数还会变）——这是鼠标云台“动一下就乱晃”的主因。
+ * 这里在 DBUS 中断里累加、控制任务用 GetDt7MouseDelta() 一次取走并清零：
+ * 每份位移只作用一次，且两次控制周期之间到达的帧不会丢。该做法与帧率无关，
+ * 无论实际是 14 ms 还是更快的帧率都正确。
+ * rc_ctrl.mouse 的“单帧增量”语义保持不变，因此 0x5A/CAN 转发（SEND_CBC）
+ * 和 GetDt7MouseSpeed() 都不受影响。 */
+static volatile int32_t mouse_delta_acc_x = 0;
+static volatile int32_t mouse_delta_acc_y = 0;
+
 // 上一次接收数据的时间
 static uint32_t last_receive_time = 0;
 // 记录连续接收数据的次数
@@ -194,6 +206,9 @@ error:
 
 void slove_RC_lost(void)
 {
+    // 断线时丢弃未消费的鼠标增量，避免重连后用上一帧的旧位移“甩一下”
+    mouse_delta_acc_x = 0;
+    mouse_delta_acc_y = 0;
     RC_restart(SBUS_RX_BUF_NUM);
 }
 void slove_data_error(void)
@@ -387,6 +402,12 @@ static void sbus_to_rc(volatile const uint8_t *sbus_buf, RC_ctrl_t *rc_ctrl)
     rc_ctrl->rc.ch[2] -= RC_CH_VALUE_OFFSET;
     rc_ctrl->rc.ch[3] -= RC_CH_VALUE_OFFSET;
     rc_ctrl->rc.ch[4] -= RC_CH_VALUE_OFFSET;
+
+    /* 累加本帧鼠标位移，交给控制环一次性取走（见 GetDt7MouseDelta）。
+     * 只在这里累加：AT9S/HT8A/ET08A 分支没有鼠标，SPECIAL_CHANNEL_SET_SERO()
+     * 已把 mouse.* 置 0，累加 0 无副作用；断线重连时由 slove_RC_lost() 清零。 */
+    mouse_delta_acc_x += rc_ctrl->mouse.x;
+    mouse_delta_acc_y += rc_ctrl->mouse.y;
 }
 
 // SBUS通道解析
@@ -618,6 +639,34 @@ inline float GetDt7MouseSpeed(uint8_t axis)
         default:
             return 0;
     }
+}
+/**
+  * @brief          取走自上次调用以来的鼠标累计位移（原始单位），并清零
+  * @param[out]     dx 累加的 mouse.x 增量，可为 NULL
+  * @param[out]     dy 累加的 mouse.y 增量，可为 NULL
+  * @retval         none
+  * @note           DBUS 帧周期(~14ms)与控制环(1ms)不同步，直接读单帧增量会被
+  *                 重复累加；这里把中断里累加的值一次取走，保证每份位移只作用
+  *                 一次，且两帧之间不会丢。每控制周期调用一次即可。
+  *                 只在任务上下文调用；临界区只有几条指令。
+  */
+void GetDt7MouseDelta(int32_t *dx, int32_t *dy)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    if (dx != NULL)
+    {
+        *dx = mouse_delta_acc_x;
+    }
+    if (dy != NULL)
+    {
+        *dy = mouse_delta_acc_y;
+    }
+    mouse_delta_acc_x = 0;
+    mouse_delta_acc_y = 0;
+
+    __set_PRIMASK(primask);
 }
 /**
   * @brief          获取鼠标按键信息

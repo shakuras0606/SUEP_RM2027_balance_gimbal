@@ -140,7 +140,7 @@ bool PlayMusic(MusicInfo_s * music_info, float volume)
 /*******************************************************************************/
 
 static void MusicInit(void);
-static void MusicPlay(void);
+void MusicPlay(void);
 
 void music_task(void const * pvParameters)
 {
@@ -180,7 +180,7 @@ static void MusicInit(void)
     // clang-format on
 }
 
-static void MusicPlay(void)
+void MusicPlay(void)
 {
     if (music_step == STEP_INIT) {  // 开机
         if (PlayMusic(&MUSICS[start], 0.5f)) {

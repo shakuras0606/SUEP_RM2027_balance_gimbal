@@ -39,10 +39,11 @@
 
 typedef enum 
 {
-    LOAD_STOP,      // 停止拨盘
-    LAOD_BULLET,    // 单发模式
-    LOAD_BURSTFIRE,  // 连发模式,对速度闭环
-    LOAD_BLOCK       // 堵转，模式
+    LOAD_STOP,      // 停止拨盘（速度环给0，抱位保持）
+    LAOD_BULLET,    // 单发模式（角度环，一次一发）
+    LOAD_BURSTFIRE, // 连发模式,对速度闭环
+    LOAD_BLOCK,     // 堵转，模式（反转退弹）
+    LOAD_FREE       // 2026-11-24：无力模式——拨弹轮电流0，完全松开
 } LoadMode_e;
 
 typedef enum 
@@ -97,6 +98,20 @@ typedef struct
   uint16_t fric_flag; //    摩擦轮状态
   uint16_t move_flag; //    拨弹盘角度状态，用于判断单发射击执行情况
   uint16_t shoot_flag;//    鼠标左键状态，用于判断弹发射击启动
+  uint8_t  r_toggle;  // 2026-11-24：R 点按锁存——只拨弹（摩擦轮0 + 拨弹轮连发速度持续走）
+  uint8_t  r_last;    // 2026-11-24：R 键上一周期状态，用于点按边沿检测
+
+  /* 2026-11-25：B 键单发状态机（仅左拨杆中档生效） */
+  uint8_t  single_req;     // 单发请求（按键按下沿置位）
+  uint8_t  single_busy;    // 单发执行中：等这一发走完
+  uint8_t  single_seen;    // 单发期间 move_flag 曾置 1（确认真的开始转了）
+  uint8_t  single_last;    // 按键上一周期状态（边沿检测）
+  uint16_t single_cool;    // 单发冷却剩余(ms)
+  uint16_t single_timeout; // 单发执行计时(ms)，超时放弃
+
+  /* 2026-11-25：自瞄「单发打弹」的节奏控制 */
+  uint16_t vision_cool;    // 单发间隔剩余(ms)
+  uint8_t  vision_seen;    // 本发 move_flag 曾置 1（确认真的开始走了）
 
    //ecd
   int16_t last_ecd; //     上一个ecd

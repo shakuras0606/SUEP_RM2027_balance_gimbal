@@ -17,6 +17,7 @@
 #include "led_flow_task.h"
 #include "bsp_led.h"
 #include "cmsis_os.h"
+#include "comm_test.h"
 #include "main.h"
 
 
@@ -38,6 +39,25 @@ uint32_t RGB_flow_color[RGB_FLOW_COLOR_LENGHT + 1] = {0xFF0000FF, 0x0000FF00, 0x
   */
 void led_RGB_flow_task(void const * argument)
 {
+#if COMM_TEST_ENABLE
+    /* TEST ONLY: green = CAN/vision frame arrived recently, red = no data. */
+    uint32_t last_can = 0;
+    uint32_t last_vision = 0;
+
+    while (1) {
+        uint32_t can = gimbal_6020_rx_count;
+        uint32_t vision = vision_rx_count;
+
+        if (can != last_can || vision != last_vision) {
+            last_can = can;
+            last_vision = vision;
+            aRGB_led_show(0xFF00FF00);  // green
+        } else {
+            aRGB_led_show(0xFFFF0000);  // red
+        }
+        osDelay(100);
+    }
+#else
     uint16_t i, j;
     fp32 delta_alpha, delta_red, delta_green, delta_blue;
     fp32 alpha,red,green,blue;
@@ -75,6 +95,7 @@ void led_RGB_flow_task(void const * argument)
             }
         }
     }
+#endif
 }
 
 

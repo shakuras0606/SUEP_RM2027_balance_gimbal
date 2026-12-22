@@ -78,18 +78,26 @@ typedef struct __packed__  //0x0003
     // uint16_t blue_7_robot_HP;  //蓝 7 哨兵机器人血量
     // uint16_t blue_outpost_HP;  //蓝方前哨站血量
     // uint16_t blue_base_HP;     //蓝方基地血量
-    uint16_t ally_1_robot_HP;  
-    uint16_t ally_2_robot_HP;  
-    uint16_t ally_3_robot_HP;  
-    uint16_t ally_4_robot_HP;  
-    uint16_t reserved;  
-    uint16_t ally_7_robot_HP;  
-    uint16_t ally_outpost_HP;  
-    uint16_t ally_base_HP;
+    /* 2027 协议（表 1-8）0x0003 数据段为 24 字节，布局与旧版不同：
+     * 旧的 ally_2_robot_HP 变成“保留位”，前哨拆成 R/B 两路，并新增伤害差/对方基地/双方控制度。 */
+    uint16_t ally_1_robot_HP;       // 0  己方 1 号重装机器人血量
+    uint16_t reserved;              // 2  保留位（旧版这里是 ally_2）
+    uint16_t ally_3_robot_HP;       // 4  己方 3 号步兵机器人血量
+    uint16_t ally_4_robot_HP;       // 6  己方 4 号步兵机器人血量
+    int16_t  damage_difference;     // 8  己方全队总伤害与对方全队总伤害之差
+    uint16_t ally_7_robot_HP;       // 10 己方 7 号哨兵机器人血量
+    uint16_t outpost_R_HP;          // 12 R 前哨血量
+    uint16_t ally_base_HP;          // 14 己方基地血量
+    uint16_t outpost_B_HP;          // 16 B 前哨血量
+    uint16_t enemy_base_HP;         // 18 对方基地血量
+    uint16_t ally_control_degree;   // 20 己方累计控制度
+    uint16_t enemy_control_degree;  // 22 对方累计控制度
 } game_robot_HP_t;
 typedef struct __packed__  //0x0101
 {
-    uint32_t event_data;
+    /* 2027 协议（表 1-9）0x0101 数据段为 8 字节：32 位场地事件 + 32 位扩展事件 */
+    uint32_t event_data;    // bit0-31：补给区/能量机关/堡垒与基地增益点等
+    uint32_t event_data_2;  // bit0-27：基地/高地控制区、地形跨越等扩展事件
 } event_data_t;
 
 // typedef struct __packed__  //0x0102
@@ -140,6 +148,10 @@ typedef struct __packed__  //0x0201
   uint16_t shooter_barrel_cooling_value; 
   uint16_t shooter_barrel_heat_limit; 
   uint16_t chassis_power_limit;  
+  /* 2027 协议（表 1-12）在 offset 12 新增 float bullet_speed_limit，数据段共 17 字节。
+   * 补上它，后面的 power_management_* 位才会落在正确的 offset 16；
+   * 否则这三位会读到 bullet_speed_limit 的首字节。 */
+  float bullet_speed_limit;                      // 机器人射击初速度上限（m/s）
   uint8_t power_management_gimbal_output : 1; 
   uint8_t power_management_chassis_output : 1;  
   uint8_t power_management_shooter_output : 1;
@@ -181,7 +193,8 @@ typedef struct __packed__  //0x0204
     uint8_t defence_buff;                  // 防御增益（百分比）
     uint8_t vulnerability_buff;             // 负防御增益（百分比）
     uint16_t attack_buff;                   // 攻击增益（百分比）
-    uint8_t remaining_energy;               // 剩余能量比例标识
+    /* 2027 协议（表 1-15）0x0204 数据段只有 7 字节，没有 remaining_energy 字段。
+     * 删掉它，避免 memcpy 越读 1 字节（读到的是 CRC16 低字节）。 */
 } buff_t;
 
 // typedef struct __packed__  //0x0205
@@ -196,6 +209,10 @@ typedef struct __packed__  //0x0206
     uint8_t
         armor_id : 4;  //当扣血原因为装甲模块被弹丸攻击、受撞击、离线或测速模块离线时，该 4 bit 组成的数值为装甲模块或测速模块的 ID 编号；当其他原因导致扣血时，该数值为 0
     uint8_t HP_deduction_reason : 4;  //血量变化类型
+    /* 2027 协议（表 1-16）0x0206 数据段为 7 字节，后面还有命中序号与命中位置（单位 mm） */
+    uint16_t hit_sequence;            // 命中事件序号，每发命中递增 1
+    int16_t  hit_position_x;          // 命中位置 x（mm）
+    int16_t  hit_position_y;          // 命中位置 y（mm）
 } hurt_data_t;
 
 typedef struct __packed__  //0x0207
@@ -219,7 +236,8 @@ typedef struct __packed__  //0x0209
 {
     // uint32_t rfid_status;
     uint32_t rfid_status;                    // 32位RFID状态
-    uint8_t rfid_status_2;                    // 扩展RFID状态
+    /* 2027 协议（表 1-19）0x0209 数据段为 6 字节，扩展状态是 16 位（旧版是 8 位） */
+    uint16_t rfid_status_2;                  // 扩展RFID状态（16 位）
 } rfid_status_t;
 // typedef struct __packed__
 // {

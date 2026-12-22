@@ -59,3 +59,10 @@ __pycache__/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local build logs and internal notes
+MDK-ARM/build_keil.log
+daily-brief/
+docs/
+doc/旧工作区资料/
+doc/自瞄pitch调试交接.md

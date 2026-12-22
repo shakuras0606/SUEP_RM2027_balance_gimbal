@@ -32,6 +32,9 @@ extern inline float GetGimbalDeltaYawMid(void);
 extern inline bool GetGimbalInitJudgeReturn(void);
 extern inline float CmdGimbalJointState(uint8_t axis);
 
+/* 1 when the gimbal is in GIMBAL_AUTO_AIM, else 0. Used by the vision telemetry. */
+extern uint8_t GetGimbalVisionMode(void);
+
 #if GIMBAL_TYPE != GIMBAL_NONE
 
 #endif  // GIMBAL_TYPE

@@ -84,7 +84,7 @@ typedef struct
     Values_t upper_limit;  // 上限值
     Values_t lower_limit;  // 下限值
 
-    PID_t pid;  // PID控制器
+    PID_t pid;  // PID控制器（2026-11-20：统一使用本成员；原独立的 gimbal_direct_pid 全局已删除）
 
     float angle_zero_for_imu; //pitch电机处于中值时imupitch的角度
 
